@@ -204,6 +204,9 @@
   .stats-chart-wrap{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
   .chart-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .chart-box{position:relative;height:220px;min-width:100%}
+  #allSpendTable td:nth-child(2){color:var(--red)}
+  #allSpendTable td:nth-child(3){color:var(--green)}
+  #allSpendTable td:nth-child(4){color:var(--gold)}
   .stats-section-title{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);
     font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
   .stock-table .qty-input{width:64px;display:block;margin:0 auto;text-align:center;background:var(--panel2);
@@ -333,13 +336,23 @@
   <button class="btn btn-ghost stats-toggle" id="stats-toggle" onclick="toggleStats()">📊 Статистика ▾</button>
   <div class="stats-panel" id="statsPanel">
     <table class="stats-table" id="statsTable">
-      <thead><tr><th>Месяц</th><th id="th-spend">Траты</th><th>Доход</th><th id="th-ads">Реклама</th><th>Прибыль</th></tr></thead>
+      <thead><tr><th>Месяц</th><th id="th-spend">Закупка</th><th>Доход</th><th id="th-ads">Реклама</th><th>Прибыль</th></tr></thead>
       <tbody id="statsBody"></tbody>
       <tfoot id="statsFoot"></tfoot>
     </table>
     <div class="stats-empty" id="statsEmpty" style="display:none">Пока нет данных по датам покупки/продажи</div>
     <div class="stats-chart-wrap">
       <div class="chart-scroll"><div class="chart-box" id="chartBox"><canvas id="chartMonthly"></canvas></div></div>
+    </div>
+
+    <div id="allSpendBlock">
+      <div class="stats-section-title">Все траты и реальная прибыль</div>
+      <table class="stats-table" id="allSpendTable">
+        <thead><tr><th>Месяц</th><th>Траты</th><th>Доход</th><th>Реклама</th><th>Реальная прибыль</th></tr></thead>
+        <tbody id="allSpendBody"></tbody>
+        <tfoot id="allSpendFoot"></tfoot>
+      </table>
+      <div class="hint" style="font-size:11px;color:var(--muted);margin-top:6px">Траты — закупка всех товаров по дате покупки. Реальная прибыль = доход − траты − реклама.</div>
     </div>
 
     <div class="stats-section-title">Остатки</div>
@@ -2431,7 +2444,7 @@ function renderStats(){
   // закупки именно тех товаров, что были ПРОДАНЫ в этом месяце, а прибыль =
   // Доход − Закупка (без рекламы)
   const countAds=!currentCategory;
-  const spend={},income={},adSpend={};
+  const spend={},income={},adSpend={},soldBuy={};
   visibleItems().forEach(p=>{
     const c=compute(p);
     if(countAds){
@@ -2439,7 +2452,7 @@ function renderStats(){
     }else if(p.saleDate){
       const k=p.saleDate.slice(0,7);spend[k]=(spend[k]||0)+c.buyUAH;
     }
-    if(p.saleDate){const k=p.saleDate.slice(0,7);income[k]=(income[k]||0)+c.saleUAH;}
+    if(p.saleDate){const k=p.saleDate.slice(0,7);income[k]=(income[k]||0)+c.saleUAH;soldBuy[k]=(soldBuy[k]||0)+c.buyUAH;}
   });
   if(countAds){
     // расходы на рекламу — общие для всего магазина, не привязаны к категории
@@ -2453,29 +2466,44 @@ function renderStats(){
   const body=document.getElementById('statsBody'), foot=document.getElementById('statsFoot');
   document.getElementById('statsEmpty').style.display=months.length?'none':'block';
   document.getElementById('statsTable').classList.toggle('no-ads',!countAds);
-  document.getElementById('th-spend').textContent=countAds?'Траты':'Закупка';
   let tSpend=0,tIncome=0,tAds=0;
   body.innerHTML=months.map(k=>{
-    const sp=spend[k]||0, inc=income[k]||0, ad=adSpend[k]||0, pr=inc-sp-(countAds?ad:0);
+    const sp=soldBuy[k]||0, inc=income[k]||0, ad=adSpend[k]||0, pr=inc-sp-(countAds?ad:0);
     tSpend+=sp;tIncome+=inc;tAds+=ad;
     const pc=pr>=0?'pos':'neg';
     return`<tr><td>${monthLabel(k)}</td><td>${fmt(sp,' ₴')}</td><td>${fmt(inc,' ₴')}</td><td>${fmt(ad,' ₴')}</td>
       <td class="${pc}">${fmt(pr,' ₴')}</td></tr>`;
   }).join('');
-  const tp=tIncome-tSpend-(countAds?tAds:0), tpc=tp>=0?'pos':'neg';
-  foot.innerHTML=months.length?`<tr><td>Итого</td><td>${fmt(tSpend,' ₴')}</td><td>${fmt(tIncome,' ₴')}</td><td>${fmt(tAds,' ₴')}</td>
-    <td class="${tpc}">${fmt(tp,' ₴')}</td></tr>`:'';
+  // строка «Итого» в основной таблице не выводится (итоги — в таблице «Все траты и реальная прибыль»)
+  foot.innerHTML='';
+
+  // отдельная таблица «Все траты и реальная прибыль» — только для «Все»:
+  // траты = закупка всех товаров по дате покупки, прибыль = доход − траты − реклама
+  const asBlock=document.getElementById('allSpendBlock');
+  asBlock.style.display=(countAds&&months.length)?'':'none';
+  if(countAds){
+    let aSp=0,aInc=0,aAd=0;
+    document.getElementById('allSpendBody').innerHTML=months.map(k=>{
+      const sp=spend[k]||0, inc=income[k]||0, ad=adSpend[k]||0, pr=inc-sp-ad;
+      aSp+=sp;aInc+=inc;aAd+=ad;
+      return`<tr><td>${monthLabel(k)}</td><td>${fmt(sp,' ₴')}</td><td>${fmt(inc,' ₴')}</td><td>${fmt(ad,' ₴')}</td>
+        <td class="${pr>=0?'pos':'neg'}">${fmt(pr,' ₴')}</td></tr>`;
+    }).join('');
+    const ap=aInc-aSp-aAd;
+    document.getElementById('allSpendFoot').innerHTML=`<tr><td>Итого</td><td>${fmt(aSp,' ₴')}</td><td>${fmt(aInc,' ₴')}</td><td>${fmt(aAd,' ₴')}</td>
+      <td class="${ap>=0?'pos':'neg'}">${fmt(ap,' ₴')}</td></tr>`;
+  }
 
   // график по месяцам (закупка / продажа / реклама / прибыль) — аналогично index2
   const labels=months.length?months.map(monthLabel):['Нет данных'];
-  const spendData=months.map(k=>spend[k]||0);
+  const spendData=months.map(k=>soldBuy[k]||0);
   const incomeData=months.map(k=>income[k]||0);
   const adData=months.map(k=>adSpend[k]||0);
-  const profitData=months.map(k=>(income[k]||0)-(spend[k]||0)-(countAds?(adSpend[k]||0):0));
+  const profitData=months.map(k=>(income[k]||0)-(soldBuy[k]||0)-(countAds?(adSpend[k]||0):0));
   const ctx=document.getElementById('chartMonthly').getContext('2d');
   if(statsChart)statsChart.destroy();
   const chartDatasets=[
-    {label:countAds?'Траты':'Закупка',data:spendData,backgroundColor:'#ff5d6c'},
+    {label:'Закупка',data:spendData,backgroundColor:'#ff5d6c'},
     {label:'Доход',data:incomeData,backgroundColor:'#2fbf71'}
   ];
   if(countAds)chartDatasets.push({label:'Реклама',data:adData,backgroundColor:'#ffbf47'});

@@ -508,6 +508,7 @@
             <option value="instagram">Instagram</option>
             <option value="threads">Threads</option>
             <option value="tiktok">TikTok</option>
+            <option value="mono">Mono</option>
           </select>
         </div>
       </div>
@@ -1150,7 +1151,7 @@ function formatPhone(v){
 function onPhoneInput(el){el.value=formatPhone(el.value);}
 // --- Предзаказ ---------------------------------------------------------
 
-const SOCIAL_LABELS={olx:'Олх',instagram:'Instagram',threads:'Threads',tiktok:'TikTok',viber:'Viber',telegram:'Telegram'};
+const SOCIAL_LABELS={olx:'Олх',instagram:'Instagram',threads:'Threads',tiktok:'TikTok',mono:'Mono',viber:'Viber',telegram:'Telegram'};
 const PREORDER_RE=/^\[Предзаказ\] Имя: (.*) \| Телефон: (.*) \| Соцсеть: (.*) \| Сумма: (\d+(?:\.\d+)?) ₴ \| Предоплата: (\d+(?:\.\d+)?) ₴ \| Дата (?:пред)?заказа: (\d{2})\.(\d{2})\.(\d{4})(?:\n([\s\S]*))?$/;
 // предыдущий формат — без даты заказа
 const PREORDER_RE_NODATE=/^\[Предзаказ\] Имя: (.*) \| Телефон: (.*) \| Соцсеть: (.*) \| Сумма: (\d+(?:\.\d+)?) ₴ \| Предоплата: (\d+(?:\.\d+)?) ₴(?:\n([\s\S]*))?$/;
@@ -2212,7 +2213,7 @@ async function syncBulkReplace(oldItems,newItems){
 
 function toggleSettings(){
   const s=document.getElementById('settings'), open=s.classList.toggle('open');
-  document.getElementById('settings-toggle').textContent='⚙ Данные'+(open?'▴':'▾');
+  document.getElementById('settings-toggle').textContent='⚙ Данные '+(open?'▴':'▾');
 }
 // панель «Расчётные данные» по умолчанию свёрнута и на десктопе, и на мобильном
 

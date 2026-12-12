@@ -202,7 +202,14 @@
   #stockBody td:nth-child(4){color:var(--accent)}
   .stats-empty{color:var(--muted);font-size:13px;text-align:center;padding:8px 0}
   .stats-chart-wrap{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+  .chart-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;margin-bottom:8px;font-size:12px}
+  .chart-legend button{display:flex;align-items:center;gap:6px;background:none;border:none;color:var(--text);cursor:pointer;padding:0;font:inherit}
+  .chart-legend button.off{opacity:.4;text-decoration:line-through}
+  .chart-legend i{display:inline-block;width:14px;height:10px;border-radius:2px}
+  .chart-legend i.line{height:3px}
   .chart-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .sticky-y{position:sticky;left:0;width:0;height:0;z-index:2}
+  .sticky-y canvas{position:absolute;top:0;left:0}
   .chart-box{position:relative;height:220px;min-width:100%}
   #allSpendTable td:nth-child(2){color:var(--red)}
   #allSpendTable td:nth-child(3){color:var(--green)}
@@ -342,7 +349,17 @@
     </table>
     <div class="stats-empty" id="statsEmpty" style="display:none">Пока нет данных по датам покупки/продажи</div>
     <div class="stats-chart-wrap">
-      <div class="chart-scroll"><div class="chart-box" id="chartBox"><canvas id="chartMonthly"></canvas></div></div>
+      <div class="chart-legend" id="chartLegend"></div>
+      <div class="chart-scroll" id="chartScroll"><div class="chart-box" id="chartBox"><div class="sticky-y"><canvas id="chartYAxis"></canvas></div><canvas id="chartMonthly"></canvas></div></div>
+    </div>
+
+    <div id="socialBlock">
+      <div class="stats-section-title">Товаров продано</div>
+      <table class="stats-table" id="socialTable">
+        <thead><tr><th>Соцсеть</th><th>Продано</th></tr></thead>
+        <tbody id="socialBody"></tbody>
+        <tfoot id="socialFoot"></tfoot>
+      </table>
     </div>
 
     <div id="allSpendBlock">
@@ -2220,6 +2237,7 @@ function toggleSettings(){
 function toggleStats(){
   const s=document.getElementById('statsPanel'), open=s.classList.toggle('open');
   document.getElementById('stats-toggle').textContent='📊 Статистика '+(open?'▴':'▾');
+  if(open){chartNeedsEnd=true;requestAnimationFrame(scrollChartToEnd);}
 }
 const MONTHS=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 function monthLabel(key){const[y,m]=key.split('-');return MONTHS[parseInt(m,10)-1]+' '+y;}
@@ -2435,8 +2453,29 @@ function renderSubcatStats(){
   tfoot.innerHTML=rows.length?`<tr><td>Итого</td><td>${tTotal}</td><td>${tSold}</td><td>${fmt(tBuy,' ₴')}</td><td>${fmt(tSale,' ₴')}</td>
     <td class="${tpc}">${fmt(tProfit,' ₴')}</td></tr>`:'';
 }
+// сколько клиентов пришло из каждой соцсети (по карточкам текущей категории)
+function renderSocialStats(){
+  const rows={}, allClients=new Set();
+  visibleItems().forEach(p=>{
+    const digits=(p.phone||'').replace(/\D/g,'').replace(/^38/,'');
+    if(!digits&&!p.messenger)return; // нет данных о клиенте
+    const key=p.messenger||'';
+    const g=rows[key]||(rows[key]={key,clients:new Set(),items:0,sold:0,income:0});
+    const cid=digits||('item:'+p.id);
+    g.clients.add(cid);allClients.add(cid);
+    g.items++;
+    if(p.saleDate){g.sold++;g.income+=compute(p).saleUAH;}
+  });
+  const list=Object.values(rows).sort((a,b)=>b.sold-a.sold||b.clients.size-a.clients.size||b.items-a.items);
+  document.getElementById('socialBlock').style.display=list.length?'':'none';
+  document.getElementById('socialBody').innerHTML=list.map(g=>
+    `<tr><td>${escapeHtml(SOCIAL_LABELS[g.key]||g.key||'Не выбрано')}</td><td>${g.sold}</td></tr>`).join('');
+  document.getElementById('socialFoot').innerHTML=list.length
+    ?`<tr><td>Итого</td><td>${list.reduce((a,g)=>a+g.sold,0)}</td></tr>`:'';
+}
 function renderStats(){
   renderStock();
+  renderSocialStats();
   renderSubcatStats();
   // для "Все" колонка "Траты" = стоимость закупки товаров по дате ПОКУПКИ,
   // и прибыль = Доход − Траты − Реклама (как и было). Для конкретной
@@ -2522,6 +2561,7 @@ function renderStats(){
   const shortNum=v=>Math.abs(v)>=1000?(Math.round(v/100)/10)+'k':v;
   statsChart=new Chart(ctx,{
     type:'bar',
+    plugins:[stickyYAxisPlugin],
     data:{
       labels:labels,
       datasets:chartDatasets
@@ -2529,14 +2569,60 @@ function renderStats(){
     options:{
       responsive:true,
       maintainAspectRatio:false,
-      plugins:{legend:{labels:{color:'#e8eaf0',boxWidth:isMobile?10:40,font:{size:fs}}}},
+      // легенда вынесена в HTML над графиком (см. renderChartLegend), чтобы не уезжала при прокрутке
+      plugins:{legend:{display:false}},
+      onResize:()=>scrollChartToEnd(),
       scales:{
         x:{ticks:{color:'#8b93a7',font:{size:fs},maxRotation:isMobile?0:50,autoSkip:!isMobile},grid:{color:'#2a2f3a'}},
         y:{ticks:{color:'#8b93a7',font:{size:fs},callback:shortNum},grid:{color:'#2a2f3a'}}
       }
     }
   });
-
+  renderChartLegend();
+  chartNeedsEnd=true;
+  scrollChartToEnd();
+}
+// шкала денег слева всегда на виду: после каждой отрисовки копируем область
+// оси Y в отдельный canvas, который «прилипает» к левому краю прокручиваемой области
+const stickyYAxisPlugin={
+  id:'stickyY',
+  afterRender(chart){
+    const ov=document.getElementById('chartYAxis');
+    const ya=chart.scales&&chart.scales.y;
+    if(!ov||!ya||!chart.width)return;
+    const dpr=chart.currentDevicePixelRatio||1;
+    const w=Math.ceil(ya.right), h=chart.height;
+    ov.width=Math.round(w*dpr);ov.height=Math.round(h*dpr);
+    ov.style.width=w+'px';ov.style.height=h+'px';
+    const c=ov.getContext('2d');
+    let bg=getComputedStyle(document.getElementById('statsPanel')).backgroundColor;
+    if(!bg||bg==='transparent'||bg==='rgba(0, 0, 0, 0)')bg='#171a21';
+    c.fillStyle=bg;c.fillRect(0,0,ov.width,ov.height);
+    c.drawImage(chart.canvas,0,0,ov.width,ov.height,0,0,ov.width,ov.height);
+  }
+};
+// правый край графика (последние месяцы) виден по умолчанию
+let chartNeedsEnd=false;
+function scrollChartToEnd(){
+  const sc=document.getElementById('chartScroll');
+  if(!sc||!chartNeedsEnd||!sc.clientWidth)return; // панель ещё скрыта — повторим при открытии
+  sc.scrollLeft=sc.scrollWidth;
+  chartNeedsEnd=false;
+}
+// легенда вне прокручиваемой области: всегда на виду; клик скрывает/показывает ряд
+function renderChartLegend(){
+  const box=document.getElementById('chartLegend');
+  if(!box||!statsChart)return;
+  box.innerHTML=statsChart.data.datasets.map((d,i)=>{
+    const off=!statsChart.isDatasetVisible(i);
+    const isLine=d.type==='line';
+    return `<button type="button" class="${off?'off':''}" onclick="toggleChartSeries(${i})"><i class="${isLine?'line':''}" style="background:${d.backgroundColor||d.borderColor}"></i>${escapeHtml(d.label)}</button>`;
+  }).join('');
+}
+function toggleChartSeries(i){
+  statsChart.setDatasetVisibility(i,!statsChart.isDatasetVisible(i));
+  statsChart.update();
+  renderChartLegend();
 }
 
 document.addEventListener('wheel',function(e){
